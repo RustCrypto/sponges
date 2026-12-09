@@ -3,7 +3,7 @@ name = "keccak"
 version = "0.2.2"
 authors = ["RustCrypto Developers"]
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 documentation = "https://docs.rs/keccak"
 readme = "README.md"
 repository = "https://github.com/RustCrypto/sponges"
@@ -16,7 +16,7 @@ description = "Pure Rust implementation of the Keccak sponge functions"
 cfg-if = "1"
 hybrid-array = { version = "0.4", optional = true }
 
-[target.'cfg(target_arch = "aarch64")'.dependencies]
+[target.'cfg(any(target_arch = "aarch64", target_arch = "x86_64"))'.dependencies]
 cpufeatures = "0.3"
 
 [features]
