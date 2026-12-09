@@ -113,6 +113,15 @@ const PI_SOURCE: [usize; 24] = {
     res
 };
 
+/// Step `I` of rho and pi.
+///
+/// A function per step keeps the stack frame of an unoptimized [`round`] small.
+#[inline]
+fn rho_pi_lane<const I: usize>(a: &[Lanes; PLEN], d: &[Lanes; 5], b: &mut [Lanes; PLEN]) {
+    let src = PI_SOURCE[I];
+    b[PI[I]] = (a[src] ^ d[src % 5]).rotate_left(RHO[I]);
+}
+
 /// One round, written without loop-carried state so that it unrolls into straight-line code.
 #[inline(always)]
 fn round(a: &[Lanes; PLEN], rc: Lanes) -> [Lanes; PLEN] {
@@ -128,9 +137,9 @@ fn round(a: &[Lanes; PLEN], rc: Lanes) -> [Lanes; PLEN] {
     let mut b = [Lanes::default(); PLEN];
     b[0] = a[0] ^ d[0];
     macro_rules! rho_pi {
-        ($($i:literal)*) => {$(
-            b[PI[$i]] = (a[PI_SOURCE[$i]] ^ d[PI_SOURCE[$i] % 5]).rotate_left(RHO[$i]);
-        )*};
+        ($($i:literal)*) => {
+            $(rho_pi_lane::<$i>(a, &d, &mut b);)*
+        };
     }
     rho_pi!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23);
 
