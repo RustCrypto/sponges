@@ -16,7 +16,11 @@
 
 #[cfg(target_arch = "aarch64")]
 cpufeatures::new!(armv8_sha3_intrinsics, "sha3");
-#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "sse2",
+    not(keccak_backend = "soft")
+))]
 cpufeatures::new!(x86_avx2, "avx2", "bmi1", "bmi2");
 
 pub mod backends;
@@ -34,7 +38,11 @@ pub struct Keccak {
     // https://github.com/rust-lang/rust/issues/160301
     #[cfg(all(target_arch = "aarch64", not(target_abi = "softfloat")))]
     armv8_sha3: armv8_sha3_intrinsics::InitToken,
-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        target_feature = "sse2",
+        not(keccak_backend = "soft")
+    ))]
     avx2: x86_avx2::InitToken,
 }
 
@@ -44,7 +52,11 @@ impl Default for Keccak {
         Self {
             #[cfg(all(target_arch = "aarch64", not(target_abi = "softfloat")))]
             armv8_sha3: armv8_sha3_intrinsics::init(),
-            #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+            #[cfg(all(
+                target_arch = "x86_64",
+                target_feature = "sse2",
+                not(keccak_backend = "soft")
+            ))]
             avx2: x86_avx2::init(),
         }
     }
@@ -94,7 +106,11 @@ impl Keccak {
             return unsafe { aarch64_sha3_inner(f) };
         }
 
-        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+        #[cfg(all(
+            target_arch = "x86_64",
+            target_feature = "sse2",
+            not(keccak_backend = "soft")
+        ))]
         if self.avx2.get() {
             return f.call_once::<x86::Avx2Backend>();
         }
