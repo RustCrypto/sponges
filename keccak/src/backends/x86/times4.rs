@@ -115,8 +115,10 @@ const PI_SOURCE: [usize; 24] = {
 
 /// Step `I` of rho and pi.
 ///
-/// A function per step keeps the stack frame of an unoptimized [`round`] small.
+/// A function per step keeps the stack frame of an unoptimized [`round`] small. With AVX2 enabled
+/// here, a copy left out of line holds the instructions themselves and no calls to them.
 #[inline]
+#[target_feature(enable = "avx2")]
 fn rho_pi_lane<const I: usize>(a: &[Lanes; PLEN], d: &[Lanes; 5], b: &mut [Lanes; PLEN]) {
     let src = PI_SOURCE[I];
     b[PI[I]] = (a[src] ^ d[src % 5]).rotate_left(RHO[I]);
@@ -138,7 +140,8 @@ fn round(a: &[Lanes; PLEN], rc: Lanes) -> [Lanes; PLEN] {
     b[0] = a[0] ^ d[0];
     macro_rules! rho_pi {
         ($($i:literal)*) => {
-            $(rho_pi_lane::<$i>(a, &d, &mut b);)*
+            // SAFETY: a `Lanes` value exists only where AVX2 is available
+            $(unsafe { rho_pi_lane::<$i>(a, &d, &mut b) };)*
         };
     }
     rho_pi!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23);
