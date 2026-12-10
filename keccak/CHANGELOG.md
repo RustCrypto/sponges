@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.2.3 (2026-12-10)
+### Added
+- Runtime detection of AVX2 and AVX-512VL backends for Keccak-f[1600] and
+  Keccak-p[1600] on x86-64. With the `parallel` feature, both process four states
+  at a time ([#132], [#133])
+- Compile-time x86-64 backend selection with `--cfg keccak_backend="avx2"`
+  (`-C target-feature=+avx2,+bmi1,+bmi2`) or `--cfg keccak_backend="avx512"`
+  (`-C target-feature=+avx512f,+avx512vl`) ([#138])
+- Benchmark parallel and single-state permutations over eight states ([#134])
+
+### Changed
+- Raise the minimum supported Rust version from 1.85 to 1.89 for stable AVX-512
+  target features ([#133])
+- Require `cpufeatures` v0.3.2 so AVX-512 detection checks FMA and F16C ([#136])
+- Avoid copying a second state for single-state permutations on AArch64 with
+  SHA3 and reduce stack traffic in the round loop ([#135], [#137])
+
+[#132]: https://github.com/RustCrypto/sponges/pull/132
+[#133]: https://github.com/RustCrypto/sponges/pull/133
+[#134]: https://github.com/RustCrypto/sponges/pull/134
+[#135]: https://github.com/RustCrypto/sponges/pull/135
+[#136]: https://github.com/RustCrypto/sponges/pull/136
+[#137]: https://github.com/RustCrypto/sponges/pull/137
+[#138]: https://github.com/RustCrypto/sponges/pull/138
+
 ### 0.2.2 (2026-08-21)
 ### Changed
 - Improved performance of software backend on some targets ([#129])
