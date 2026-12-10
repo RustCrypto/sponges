@@ -40,13 +40,15 @@ impl super::Backend for Backend {
 /// see <https://github.com/XKCP/K12/blob/df6a21e6d1f34c1aa36e8d702540899c97dba5a0/lib/ARMv8Asha3/KeccakP-1600-ARMv8Asha3.S#L69>
 #[target_feature(enable = "sha3")]
 unsafe fn p1600_armv8_sha3(state: &mut [u64; PLEN], round_count: usize) {
-    // The other half of each vector stays zero. A call to the two-state function would copy
-    // and store a second state whenever that function is not inlined here.
+    let constants = round_constants(round_count);
+
+    // The upper lanes start at zero and are discarded after the rounds. Packing the state
+    // here avoids copying a second state through the two-state function.
     let mut s: [uint64x2_t; PLEN] =
         array::from_fn(|i| vcombine_u64(vcreate_u64(state[i]), vcreate_u64(0)));
 
     // SAFETY: the caller ensures the `sha3` target feature is available
-    unsafe { rounds(&mut s, round_count) };
+    unsafe { rounds(&mut s, constants) };
 
     for i in 0..PLEN {
         state[i] = vgetq_lane_u64::<0>(s[i]);
@@ -62,11 +64,12 @@ unsafe fn p1600_armv8_sha3(state: &mut [u64; PLEN], round_count: usize) {
 #[cfg(feature = "parallel")]
 #[target_feature(enable = "sha3")]
 unsafe fn p1600_armv8_sha3_times2(state: &mut [[u64; PLEN]; 2], round_count: usize) {
+    let constants = round_constants(round_count);
     let mut s: [uint64x2_t; PLEN] =
         array::from_fn(|i| vcombine_u64(vcreate_u64(state[0][i]), vcreate_u64(state[1][i])));
 
     // SAFETY: the caller ensures the `sha3` target feature is available
-    unsafe { rounds(&mut s, round_count) };
+    unsafe { rounds(&mut s, constants) };
 
     for i in 0..PLEN {
         state[0][i] = vgetq_lane_u64::<0>(s[i]);
@@ -74,20 +77,28 @@ unsafe fn p1600_armv8_sha3_times2(state: &mut [[u64; PLEN]; 2], round_count: usi
     }
 }
 
-/// Applies the last `round_count` rounds to two states held in the halves of each vector.
+/// Select the final rounds before packing the states to avoid spilling lanes across the check.
 #[inline]
-#[target_feature(enable = "sha3")]
-unsafe fn rounds(s: &mut [uint64x2_t; PLEN], round_count: usize) {
+fn round_constants(round_count: usize) -> &'static [u64] {
     assert!(
-        round_count <= 24,
+        round_count <= RC.len(),
         "invalid round count greater than 24: {round_count}",
     );
+    &RC[RC.len() - round_count..]
+}
 
-    for &rc in &RC[(24 - round_count)..] {
-        let (d0, d1, d2, d3, d4) = theta(s);
-        let t = rho_pi(s, d0, d1, d2, d3, d4);
-        *s = chi_iota(&t, rc);
+/// Applies the selected rounds to the two states packed into the vector lanes.
+#[inline]
+#[target_feature(enable = "sha3")]
+unsafe fn rounds(state: &mut [uint64x2_t; PLEN], constants: &[u64]) {
+    // Keep the state local and index the constants to reduce spills in size-optimized builds.
+    let mut lanes = *state;
+    for round in 0..constants.len() {
+        let (d0, d1, d2, d3, d4) = theta(&lanes);
+        let t = rho_pi(&lanes, d0, d1, d2, d3, d4);
+        lanes = chi_iota(&t, constants[round]);
     }
+    *state = lanes;
 }
 
 #[inline]
