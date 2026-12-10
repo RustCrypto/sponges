@@ -55,6 +55,12 @@ impl_lanesize!(u64, F1600_ROUNDS);
 /// # Panics
 /// If the `ROUNDS` is greater than `L::KECCAK_F_ROUND_COUNT`.
 pub(crate) fn keccak_p<L: LaneSize, const ROUNDS: usize>(state: &mut [L; PLEN]) {
+    keccak_p_inline::<L, ROUNDS>(state);
+}
+
+/// [`keccak_p`] for callers that enable target features.
+#[inline(always)]
+pub(crate) fn keccak_p_inline<L: LaneSize, const ROUNDS: usize>(state: &mut [L; PLEN]) {
     const { assert!(ROUNDS <= L::RC.len()) };
 
     // https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.202.pdf#page=25
