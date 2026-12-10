@@ -37,6 +37,28 @@ pub use backends::*;
 pub use consts::*;
 pub use types::*;
 
+#[cfg(all(
+    keccak_backend = "avx2",
+    not(all(
+        target_arch = "x86_64",
+        target_feature = "avx2",
+        target_feature = "bmi1",
+        target_feature = "bmi2"
+    )),
+))]
+compile_error!("the avx2 backend requires an x86-64 target with avx2, bmi1, and bmi2 enabled");
+
+#[cfg(all(
+    keccak_backend = "avx512",
+    not(all(
+        target_arch = "x86_64",
+        target_feature = "avx2",
+        target_feature = "avx512f",
+        target_feature = "avx512vl"
+    )),
+))]
+compile_error!("the avx512 backend requires an x86-64 target with avx512f and avx512vl enabled");
+
 /// Struct which handles switching between available backends.
 #[derive(Debug, Copy, Clone)]
 pub struct Keccak {
@@ -47,15 +69,13 @@ pub struct Keccak {
     #[cfg(all(
         target_arch = "x86_64",
         target_feature = "sse2",
-        not(keccak_backend = "soft")
+        not(any(
+            keccak_backend = "soft",
+            keccak_backend = "avx2",
+            keccak_backend = "avx512"
+        ))
     ))]
-    avx2: x86_avx2::InitToken,
-    #[cfg(all(
-        target_arch = "x86_64",
-        target_feature = "sse2",
-        not(keccak_backend = "soft")
-    ))]
-    avx512: x86_avx512::InitToken,
+    x86: (x86_avx2::InitToken, x86_avx512::InitToken),
 }
 
 impl Default for Keccak {
@@ -67,15 +87,13 @@ impl Default for Keccak {
             #[cfg(all(
                 target_arch = "x86_64",
                 target_feature = "sse2",
-                not(keccak_backend = "soft")
+                not(any(
+                    keccak_backend = "soft",
+                    keccak_backend = "avx2",
+                    keccak_backend = "avx512"
+                ))
             ))]
-            avx2: x86_avx2::init(),
-            #[cfg(all(
-                target_arch = "x86_64",
-                target_feature = "sse2",
-                not(keccak_backend = "soft")
-            ))]
-            avx512: x86_avx512::init(),
+            x86: (x86_avx2::init(), x86_avx512::init()),
         }
     }
 }
@@ -111,6 +129,14 @@ impl Keccak {
                 return f.call_once::<aarch64_sha3::Backend>()
             } else if #[cfg(keccak_backend = "soft")] {
                 return f.call_once::<soft::Backend>()
+            } else if #[cfg(all(
+                target_arch = "x86_64", target_feature = "sse2",
+                any(keccak_backend = "avx2", keccak_backend = "avx512"),
+            ))] {
+                if cfg!(keccak_backend = "avx2") {
+                    return f.call_once::<x86::Avx2Backend>();
+                }
+                return f.call_once::<x86::Avx512Backend>()
             }
         );
 
@@ -127,13 +153,18 @@ impl Keccak {
         #[cfg(all(
             target_arch = "x86_64",
             target_feature = "sse2",
-            not(keccak_backend = "soft")
+            not(any(
+                keccak_backend = "soft",
+                keccak_backend = "avx2",
+                keccak_backend = "avx512"
+            ))
         ))]
         {
-            if self.avx512.get() {
+            let (avx2, avx512) = self.x86;
+            if avx512.get() {
                 return f.call_once::<x86::Avx512Backend>();
             }
-            if self.avx2.get() {
+            if avx2.get() {
                 return f.call_once::<x86::Avx2Backend>();
             }
         }

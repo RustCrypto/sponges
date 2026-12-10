@@ -55,11 +55,17 @@ You can modify crate using the following configuration flags:
 
 - `keccak_backend`: select the specified backend. Supported values:
     - `aarch64_sha3`: AArch64-specific backend based on the `sha3` extension.
+    - `avx2`: x86-64 backend. Requires `-C target-feature=+avx2,+bmi1,+bmi2`.
+    - `avx512`: x86-64 backend using AVX-512VL. Requires `-C target-feature=+avx512f,+avx512vl`.
     - `simd128/256/512`: backend based on the portable SIMD API. Requires Nightly compiler.
     - `soft`: portable software backend.
 
 The flags can be enabled using `RUSTFLAGS` environment variable
 (e.g. `RUSTFLAGS='--cfg keccak_backend="soft"'`) or by modifying `.cargo/config.toml`.
+
+For example, `RUSTFLAGS='--cfg keccak_backend="avx512" -C target-feature=+avx512f,+avx512vl'`
+builds for x86-64 CPUs that support these instructions. By default, x86-64 builds detect
+CPU features at run time and select AVX-512VL, AVX2, or the software backend.
 
 ## License
 
