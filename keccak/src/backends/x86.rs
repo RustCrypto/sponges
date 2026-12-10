@@ -65,6 +65,32 @@ mod tests {
     use super::p1600_bmi;
     use crate::backends::soft::keccak_p;
     use crate::types::State1600;
+    use crate::{Backend, BackendClosure, Keccak};
+    use core::any::type_name;
+
+    fn assert_dispatches_to<Expected: Backend>() {
+        struct ExpectBackend(&'static str);
+
+        impl BackendClosure for ExpectBackend {
+            fn call_once<B: Backend>(self) {
+                assert_eq!(type_name::<B>(), self.0);
+            }
+        }
+
+        Keccak::new().with_backend(ExpectBackend(type_name::<Expected>()));
+    }
+
+    #[test]
+    #[cfg_attr(not(keccak_backend = "avx2"), ignore = "requires AVX2 dispatch")]
+    fn dispatches_to_avx2() {
+        assert_dispatches_to::<super::Avx2Backend>();
+    }
+
+    #[test]
+    #[cfg_attr(not(keccak_backend = "avx512"), ignore = "requires AVX-512VL dispatch")]
+    fn dispatches_to_avx512() {
+        assert_dispatches_to::<super::Avx512Backend>();
+    }
 
     fn check<const ROUNDS: usize>() {
         for k in 0..4u64 {

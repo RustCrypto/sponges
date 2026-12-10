@@ -92,6 +92,61 @@ jobs:
           RUSTFLAGS: '-Dwarnings --cfg keccak_backend="aarch64_sha3"'
         run: cargo test --release --target ${{ matrix.target }}
 
+  test-x86-sde:
+    name: Intel SDE (${{ matrix.backend }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - cpu: skx
+            backend: avx512
+            features: +avx512f,+avx512vl
+            skip: dispatches_to_avx2
+          - cpu: hsw
+            backend: avx2
+            features: +avx2,+bmi1,+bmi2
+            skip: dispatches_to_avx512
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sde64 -${{ matrix.cpu }} --
+    steps:
+      - uses: actions/checkout@v4
+      - uses: RustCrypto/actions/cargo-cache@master
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: RustCrypto/actions/intel-sde-install@master
+      - name: Test the forced backend
+        env:
+          RUSTFLAGS: '-Dwarnings --cfg keccak_backend="${{ matrix.backend }}" -C target-feature=${{ matrix.features }}'
+        run: |
+          cargo test --locked --release --target x86_64-unknown-linux-gnu
+          cargo test --locked --release --target x86_64-unknown-linux-gnu --features parallel
+          if [[ "${{ matrix.backend }}" == "avx2" ]]; then
+            # Skylake Server would select AVX-512VL automatically.
+            CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER='sde64 -skx --' \
+              cargo test --locked --release --target x86_64-unknown-linux-gnu --features parallel --lib
+          fi
+      - name: Test automatic dispatch
+        run: |
+          cargo test --locked --release --target x86_64-unknown-linux-gnu \
+            -- --include-ignored --skip ${{ matrix.skip }}
+          cargo test --locked --release --target x86_64-unknown-linux-gnu --features parallel \
+            -- --include-ignored --skip ${{ matrix.skip }}
+      - name: Check AVX2 fallback with FMA or F16C masked
+        if: matrix.cpu == 'skx'
+        run: |
+          # Use static musl because the runner's x86-64-v3 glibc requires both features.
+          rustup target add x86_64-unknown-linux-musl
+          profile="$(dirname "$(command -v sde64)")/misc/cpuid/skx/cpuid.def"
+          masked_profile="$RUNNER_TEMP/keccak-skx.def"
+          # CPUID.1:ECX bits 12 and 29 are FMA and F16C, respectively.
+          read -r _ _ _ _ _ ecx _ < <(grep '^00000001 ' "$profile")
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUNNER="sde64 -skx -cpuid_in $masked_profile --"
+          for bit in 12 29; do
+            printf -v masked_ecx '%08x' "$((16#$ecx & ~(1 << bit)))"
+            sed "/^00000001 /s/ $ecx / $masked_ecx /" "$profile" > "$masked_profile"
+            cargo test --locked --release --target x86_64-unknown-linux-musl --features parallel --lib \
+              -- --ignored --skip dispatches_to_avx512
+          done
+
   test-simd:
     runs-on: ubuntu-latest
     steps:
