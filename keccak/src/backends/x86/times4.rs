@@ -115,8 +115,10 @@ const PI_SOURCE: [usize; 24] = {
 
 /// Step `I` of rho and pi.
 ///
-/// A function per step keeps the stack frame of an unoptimized [`round`] small.
+/// A function per step keeps the stack frame of an unoptimized [`round`] small. With AVX2 enabled
+/// here, a copy left out of line holds the instructions themselves and no calls to them.
 #[inline]
+#[target_feature(enable = "avx2")]
 fn rho_pi_lane<const I: usize>(a: &[Lanes; PLEN], d: &[Lanes; 5], b: &mut [Lanes; PLEN]) {
     let src = PI_SOURCE[I];
     b[PI[I]] = (a[src] ^ d[src % 5]).rotate_left(RHO[I]);
@@ -138,7 +140,8 @@ fn round(a: &[Lanes; PLEN], rc: Lanes) -> [Lanes; PLEN] {
     b[0] = a[0] ^ d[0];
     macro_rules! rho_pi {
         ($($i:literal)*) => {
-            $(rho_pi_lane::<$i>(a, &d, &mut b);)*
+            // SAFETY: a `Lanes` value exists only where AVX2 is available
+            $(unsafe { rho_pi_lane::<$i>(a, &d, &mut b) };)*
         };
     }
     rho_pi!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23);
@@ -154,6 +157,7 @@ fn round(a: &[Lanes; PLEN], rc: Lanes) -> [Lanes; PLEN] {
 }
 
 /// Transposes four rows of four words.
+#[cfg(feature = "parallel")]
 #[inline(always)]
 fn transpose(rows: [__m256i; 4]) -> [__m256i; 4] {
     let [r0, r1, r2, r3] = rows;
@@ -182,6 +186,7 @@ fn permute<const ROUNDS: usize>(mut lanes: [Lanes; PLEN]) -> [Lanes; PLEN] {
     lanes
 }
 
+#[cfg(feature = "parallel")]
 #[inline(always)]
 fn times4<const ROUNDS: usize>(state: &mut [State1600; 4]) {
     let mut lanes = [Lanes::default(); PLEN];
@@ -224,12 +229,39 @@ fn times4<const ROUNDS: usize>(state: &mut [State1600; 4]) {
     }
 }
 
+/// Keccak-p1600 on one state with AVX-512VL, in the low word of each lane.
+///
+/// # Safety
+/// The CPU must support AVX2, AVX-512F and AVX-512VL.
+#[target_feature(enable = "avx2,avx512f,avx512vl")]
+pub(super) unsafe fn p1600_avx512_single<const ROUNDS: usize>(state: &mut State1600) {
+    #[allow(clippy::cast_possible_wrap, reason = "bit pattern")]
+    let lanes = core::array::from_fn(|i| Lanes(_mm256_set_epi64x(0, 0, 0, state[i] as i64)));
+    let lanes = permute::<ROUNDS>(lanes);
+    for i in 0..PLEN {
+        #[allow(clippy::cast_sign_loss, reason = "bit pattern")]
+        let word = _mm256_extract_epi64::<0>(lanes[i].0) as u64;
+        state[i] = word;
+    }
+}
+
 /// Keccak-p1600 on four states with AVX2.
 ///
 /// # Safety
 /// The CPU must support AVX2.
+#[cfg(feature = "parallel")]
 #[target_feature(enable = "avx2")]
 pub(super) unsafe fn p1600_avx2<const ROUNDS: usize>(state: &mut [State1600; 4]) {
+    times4::<ROUNDS>(state);
+}
+
+/// Keccak-p1600 on four states with AVX-512VL, which adds rotations and three-input logic.
+///
+/// # Safety
+/// The CPU must support AVX2, AVX-512F and AVX-512VL.
+#[cfg(feature = "parallel")]
+#[target_feature(enable = "avx2,avx512f,avx512vl")]
+pub(super) unsafe fn p1600_avx512<const ROUNDS: usize>(state: &mut [State1600; 4]) {
     times4::<ROUNDS>(state);
 }
 
@@ -246,6 +278,7 @@ mod tests {
         })
     }
 
+    #[cfg(feature = "parallel")]
     fn check<const ROUNDS: usize>(permute: unsafe fn(&mut [State1600; 4])) {
         let mut states = states();
         for _ in 0..3 {
@@ -257,6 +290,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "parallel")]
     #[test]
     fn avx2_matches_the_portable_code() {
         if crate::x86_avx2::get() {
@@ -264,6 +298,36 @@ mod tests {
             check::<12>(p1600_avx2::<12>);
             check::<1>(p1600_avx2::<1>);
             check::<0>(p1600_avx2::<0>);
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn avx512_matches_the_portable_code() {
+        if crate::x86_avx512::get() {
+            check::<24>(p1600_avx512::<24>);
+            check::<12>(p1600_avx512::<12>);
+            check::<1>(p1600_avx512::<1>);
+            check::<0>(p1600_avx512::<0>);
+        }
+    }
+
+    fn check_single<const ROUNDS: usize>(permute: unsafe fn(&mut State1600)) {
+        for mut state in states() {
+            let mut expected = state;
+            keccak_p::<u64, ROUNDS>(&mut expected);
+            // SAFETY: the callers check the target features
+            unsafe { permute(&mut state) };
+            assert_eq!(state, expected);
+        }
+    }
+
+    #[test]
+    fn avx512_single_matches_the_portable_code() {
+        if crate::x86_avx512::get() {
+            check_single::<24>(p1600_avx512_single::<24>);
+            check_single::<12>(p1600_avx512_single::<12>);
+            check_single::<0>(p1600_avx512_single::<0>);
         }
     }
 }
