@@ -40,11 +40,17 @@ impl super::Backend for Backend {
 /// see <https://github.com/XKCP/K12/blob/df6a21e6d1f34c1aa36e8d702540899c97dba5a0/lib/ARMv8Asha3/KeccakP-1600-ARMv8Asha3.S#L69>
 #[target_feature(enable = "sha3")]
 unsafe fn p1600_armv8_sha3(state: &mut [u64; PLEN], round_count: usize) {
-    let mut s = [*state, Default::default()];
-    // SAFETY: both functions have the same safety invariants, namely they require the `sha3`
-    // target feature is available, and the caller is responsible for ensuring support
-    unsafe { p1600_armv8_sha3_times2(&mut s, round_count) };
-    *state = s[0];
+    // The other half of each vector stays zero. A call to the two-state function would copy
+    // and store a second state whenever that function is not inlined here.
+    let mut s: [uint64x2_t; PLEN] =
+        array::from_fn(|i| vcombine_u64(vcreate_u64(state[i]), vcreate_u64(0)));
+
+    // SAFETY: the caller ensures the `sha3` target feature is available
+    unsafe { rounds(&mut s, round_count) };
+
+    for i in 0..PLEN {
+        state[i] = vgetq_lane_u64::<0>(s[i]);
+    }
 }
 
 /// Keccak-p1600 on ARMv8.4-A with `FEAT_SHA3` with support for 2 parallel states.
@@ -53,21 +59,14 @@ unsafe fn p1600_armv8_sha3(state: &mut [u64; PLEN], round_count: usize) {
 /// Adapted from the Keccak-f1600 implementation in the XKCP/K12.
 ///
 /// <https://github.com/XKCP/K12/blob/df6a21e/lib/ARMv8Asha3/KeccakP-1600-ARMv8Asha3.S#L69>
+#[cfg(feature = "parallel")]
 #[target_feature(enable = "sha3")]
 unsafe fn p1600_armv8_sha3_times2(state: &mut [[u64; PLEN]; 2], round_count: usize) {
-    assert!(
-        round_count <= 24,
-        "invalid round count greater than 24: {round_count}",
-    );
-
     let mut s: [uint64x2_t; PLEN] =
         array::from_fn(|i| vcombine_u64(vcreate_u64(state[0][i]), vcreate_u64(state[1][i])));
 
-    for &rc in &RC[(24 - round_count)..] {
-        let (d0, d1, d2, d3, d4) = theta(&s);
-        let t = rho_pi(&s, d0, d1, d2, d3, d4);
-        s = chi_iota(&t, rc);
-    }
+    // SAFETY: the caller ensures the `sha3` target feature is available
+    unsafe { rounds(&mut s, round_count) };
 
     for i in 0..PLEN {
         state[0][i] = vgetq_lane_u64::<0>(s[i]);
@@ -75,6 +74,23 @@ unsafe fn p1600_armv8_sha3_times2(state: &mut [[u64; PLEN]; 2], round_count: usi
     }
 }
 
+/// Applies the last `round_count` rounds to two states held in the halves of each vector.
+#[inline]
+#[target_feature(enable = "sha3")]
+unsafe fn rounds(s: &mut [uint64x2_t; PLEN], round_count: usize) {
+    assert!(
+        round_count <= 24,
+        "invalid round count greater than 24: {round_count}",
+    );
+
+    for &rc in &RC[(24 - round_count)..] {
+        let (d0, d1, d2, d3, d4) = theta(s);
+        let t = rho_pi(s, d0, d1, d2, d3, d4);
+        *s = chi_iota(&t, rc);
+    }
+}
+
+#[inline]
 #[target_feature(enable = "sha3")]
 unsafe fn theta(
     s: &[uint64x2_t; 25],
@@ -94,6 +110,7 @@ unsafe fn theta(
     (d0, d1, d2, d3, d4)
 }
 
+#[inline]
 #[target_feature(enable = "sha3")]
 unsafe fn rho_pi(
     s: &[uint64x2_t; 25],
@@ -134,6 +151,7 @@ unsafe fn rho_pi(
     ]
 }
 
+#[inline]
 #[target_feature(enable = "sha3")]
 unsafe fn chi_iota(t: &[uint64x2_t; 25], rc: u64) -> [uint64x2_t; 25] {
     let rc_v = vdupq_n_u64(rc);
