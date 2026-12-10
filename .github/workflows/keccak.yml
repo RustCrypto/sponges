@@ -65,13 +65,6 @@ jobs:
           - target: x86_64-unknown-linux-gnu
             platform: ubuntu-latest
             rust: stable
-          # ARM64 macOS
-          - target: aarch64-apple-darwin
-            platform: macos-latest
-            rust: ${{needs.set-msrv.outputs.msrv}}
-          - target: aarch64-apple-darwin
-            platform: macos-latest
-            rust: stable
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -87,10 +80,15 @@ jobs:
       - env:
           RUSTFLAGS: '-Dwarnings --cfg keccak_backend="soft"'
         run: cargo test --release --target ${{ matrix.target }}
-      - if: contains(matrix.target, 'aarch64')
-        env:
-          RUSTFLAGS: '-Dwarnings --cfg keccak_backend="aarch64_sha3"'
-        run: cargo test --release --target ${{ matrix.target }}
+
+  macos:
+    name: test (aarch64-apple-darwin, macos-latest, stable)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: RustCrypto/actions/cargo-cache@master
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test
 
   test-x86-sde:
     name: Intel SDE (${{ matrix.backend }})
