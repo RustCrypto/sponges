@@ -17,7 +17,7 @@ cfg-if = "1"
 hybrid-array = { version = "0.4", optional = true }
 
 [target.'cfg(any(target_arch = "aarch64", target_arch = "x86_64"))'.dependencies]
-cpufeatures = "0.3"
+cpufeatures = "0.3.2"
 
 [features]
 parallel = ["dep:hybrid-array"]
