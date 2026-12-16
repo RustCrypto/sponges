@@ -38,6 +38,7 @@ macro_rules! impl_lanesize {
                 res
             };
 
+            #[inline(always)]
             fn rotate_left(self, n: u32) -> Self {
                 self.rotate_left(n)
             }
@@ -58,6 +59,47 @@ pub(crate) fn keccak_p<L: LaneSize, const ROUNDS: usize>(state: &mut [L; PLEN]) 
     keccak_p_inline::<L, ROUNDS>(state);
 }
 
+#[rustfmt::skip]
+macro_rules! unroll5 {
+    ($var: ident, $body: block) => {{
+        { let $var: usize = 0; $body; }
+        { let $var: usize = 1; $body; }
+        { let $var: usize = 2; $body; }
+        { let $var: usize = 3; $body; }
+        { let $var: usize = 4; $body; }
+    }};
+}
+
+#[rustfmt::skip]
+macro_rules! unroll24 {
+    ($var: ident, $body: block) => {{
+        { let $var: usize = 0; $body; }
+        { let $var: usize = 1; $body; }
+        { let $var: usize = 2; $body; }
+        { let $var: usize = 3; $body; }
+        { let $var: usize = 4; $body; }
+        { let $var: usize = 5; $body; }
+        { let $var: usize = 6; $body; }
+        { let $var: usize = 7; $body; }
+        { let $var: usize = 8; $body; }
+        { let $var: usize = 9; $body; }
+        { let $var: usize = 10; $body; }
+        { let $var: usize = 11; $body; }
+        { let $var: usize = 12; $body; }
+        { let $var: usize = 13; $body; }
+        { let $var: usize = 14; $body; }
+        { let $var: usize = 15; $body; }
+        { let $var: usize = 16; $body; }
+        { let $var: usize = 17; $body; }
+        { let $var: usize = 18; $body; }
+        { let $var: usize = 19; $body; }
+        { let $var: usize = 20; $body; }
+        { let $var: usize = 21; $body; }
+        { let $var: usize = 22; $body; }
+        { let $var: usize = 23; $body; }
+    }};
+}
+
 /// [`keccak_p`] for callers that enable target features.
 #[inline(always)]
 pub(crate) fn keccak_p_inline<L: LaneSize, const ROUNDS: usize>(state: &mut [L; PLEN]) {
@@ -69,46 +111,45 @@ pub(crate) fn keccak_p_inline<L: LaneSize, const ROUNDS: usize>(state: &mut [L; 
         .last_chunk::<ROUNDS>()
         .expect("Number of rounds is checked above");
 
-    // Not unrolling this loop results in a much smaller function, plus
-    // it positively influences performance due to the smaller load on I-cache
     for rc in round_consts {
         let mut array = [L::default(); 5];
 
         // Theta
-        for x in 0..5 {
-            for y in 0..5 {
+        unroll5!(x, {
+            unroll5!(y, {
                 array[x] ^= state[5 * y + x];
-            }
-        }
+            });
+        });
 
-        for x in 0..5 {
+        unroll5!(x, {
             let t1 = array[(x + 4) % 5];
             let t2 = array[(x + 1) % 5].rotate_left(1);
-            for y in 0..5 {
+            unroll5!(y, {
                 state[5 * y + x] ^= t1 ^ t2;
-            }
-        }
+            });
+        });
 
         // Rho and pi
         let mut last = state[1];
-        for x in 0..24 {
+        unroll24!(x, {
             array[0] = state[PI[x]];
             state[PI[x]] = last.rotate_left(RHO[x]);
             last = array[0];
-        }
+        });
+        let _ = last;
 
         // Chi
-        for y_step in 0..5 {
+        unroll5!(y_step, {
             let y = 5 * y_step;
 
-            array.copy_from_slice(&state[y..][..5]);
+            unroll5!(i, { array[i] = state[y + i] });
 
-            for x in 0..5 {
+            unroll5!(x, {
                 let t1 = !array[(x + 1) % 5];
                 let t2 = array[(x + 2) % 5];
                 state[y + x] = array[x] ^ (t1 & t2);
-            }
-        }
+            });
+        });
 
         // Iota
         state[0] ^= *rc;
