@@ -59,7 +59,7 @@ pub(crate) fn keccak_p<L: LaneSize, const ROUNDS: usize>(state: &mut [L; PLEN]) 
     keccak_p_inline::<L, ROUNDS>(state);
 }
 
-
+#[rustfmt::skip]
 macro_rules! unroll5 {
     ($var: ident, $body: block) => {{
         { let $var: usize = 0; $body; }
@@ -70,6 +70,7 @@ macro_rules! unroll5 {
     }};
 }
 
+#[rustfmt::skip]
 macro_rules! unroll24 {
     ($var: ident, $body: block) => {{
         { let $var: usize = 0; $body; }
