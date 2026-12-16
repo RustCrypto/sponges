@@ -63,4 +63,31 @@ pub trait Backend {
     fn get_par_f1600() -> ParFn1600<Self> {
         Self::get_par_p1600::<F1600_ROUNDS>()
     }
+
+    /// Get parallel `p1600` function operating on an arbitrary slice of states, selecting
+    /// the widest supported chunk size at run time before falling back to narrower chunks
+    /// and scalar rounds.
+    ///
+    /// # Panics
+    /// If `ROUNDS` is bigger than [`F1600_ROUNDS`].
+    #[cfg(feature = "parallel")]
+    #[inline]
+    #[must_use]
+    fn get_par_p1600_slice<const ROUNDS: usize>() -> fn(&mut [State1600]) {
+        |states| {
+            let par = Self::get_par_p1600::<ROUNDS>();
+            let scalar = Self::get_p1600::<ROUNDS>();
+            let (chunks, tail) = hybrid_array::Array::slice_as_chunks_mut(states);
+            chunks.iter_mut().for_each(par);
+            tail.iter_mut().for_each(scalar);
+        }
+    }
+
+    /// Get parallel `f1600` function operating on an arbitrary slice of states.
+    #[cfg(feature = "parallel")]
+    #[inline]
+    #[must_use]
+    fn get_par_f1600_slice() -> fn(&mut [State1600]) {
+        Self::get_par_p1600_slice::<F1600_ROUNDS>()
+    }
 }

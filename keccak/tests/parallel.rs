@@ -37,3 +37,26 @@ fn keccak_par_f1600() {
 
     keccak::Keccak::new().with_backend(Closure);
 }
+
+#[test]
+fn keccak_par_f1600_slice() {
+    struct SliceClosure;
+
+    impl BackendClosure for SliceClosure {
+        fn call_once<B: Backend>(self) {
+            let f1600 = B::get_f1600();
+            let par_slice = B::get_par_f1600_slice();
+            for len in 0..=17 {
+                let mut buf: Vec<State1600> = (0..len)
+                    .map(|i| array::from_fn(|j| (i * 25 + j) as u64))
+                    .collect();
+                let mut expected = buf.clone();
+                expected.iter_mut().for_each(f1600);
+                par_slice(&mut buf);
+                assert_eq!(buf, expected, "mismatch at len={len}");
+            }
+        }
+    }
+
+    keccak::Keccak::new().with_backend(SliceClosure);
+}
