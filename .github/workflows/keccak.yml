@@ -18,77 +18,47 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  set-msrv:
-    uses: RustCrypto/actions/.github/workflows/set-msrv.yml@master
-    with:
-      msrv: 1.89.0
-
   build:
-    needs: set-msrv
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        rust:
-          - ${{needs.set-msrv.outputs.msrv}}
+        prepare:
+          - msrv
           - stable
         target:
-          - aarch64-unknown-none-softfloat
           - thumbv7em-none-eabi
           - wasm32-unknown-unknown
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: RustCrypto/actions/cargo-cache@master
-      - uses: dtolnay/rust-toolchain@master
+      - uses: RustCrypto/actions/prepare-lock-toolchain@master
         with:
-          toolchain: ${{ matrix.rust }}
+          prepare: ${{ matrix.prepare }}
+          package: ${{ github.workflow }}
           targets: ${{ matrix.target }}
-      - run: cargo build --target ${{ matrix.target }}
-      - run: cargo build --target ${{ matrix.target }} --features parallel
-      - env:
-          RUSTFLAGS: '-Dwarnings --cfg keccak_backend="soft"'
-        run: cargo build --target ${{ matrix.target }}
-
-  minimal-versions:
-    uses: RustCrypto/actions/.github/workflows/minimal-versions.yml@master
-    with:
-      working-directory: ${{ github.workflow }}
+      - uses: RustCrypto/actions/cargo-hack-install@master
+      - run: cargo hack build --target ${{ matrix.target }} --each-feature
 
   test:
-    needs: set-msrv
+    runs-on: ubuntu-latest
     strategy:
       matrix:
-        include:
-          # AMD64 Linux
-          - target: x86_64-unknown-linux-gnu
-            platform: ubuntu-latest
-            rust: ${{needs.set-msrv.outputs.msrv}}
-          - target: x86_64-unknown-linux-gnu
-            platform: ubuntu-latest
-            rust: stable
-    runs-on: ${{ matrix.platform }}
+        prepare:
+          - stable
+          - msrv
+          - minimal-versions
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: RustCrypto/actions/cargo-cache@master
-      - uses: dtolnay/rust-toolchain@master
+      - uses: RustCrypto/actions/prepare-lock-toolchain@master
         with:
-          toolchain: ${{ matrix.rust }}
-          targets: ${{ matrix.target }}
-      - run: cargo check --target ${{ matrix.target }}
-      - run: cargo test --target ${{ matrix.target }}
-      - run: cargo test --target ${{ matrix.target }} --features parallel
-      - run: cargo test --release --target ${{ matrix.target }} --features parallel
+          prepare: ${{ matrix.prepare }}
+          package: ${{ github.workflow }}
+      - uses: RustCrypto/actions/cargo-hack-install@master
+      - run: cargo hack test --feature-powerset
       - env:
           RUSTFLAGS: '-Dwarnings --cfg keccak_backend="soft"'
-        run: cargo test --release --target ${{ matrix.target }}
-
-  macos:
-    name: test (aarch64-apple-darwin, macos-latest, stable)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: RustCrypto/actions/cargo-cache@master
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test
+        run: cargo hack test --feature-powerset
 
   test-x86-sde:
     name: Intel SDE (${{ matrix.backend }})
@@ -107,7 +77,7 @@ jobs:
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sde64 -${{ matrix.cpu }} --
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: RustCrypto/actions/cargo-cache@master
       - uses: dtolnay/rust-toolchain@stable
       - uses: RustCrypto/actions/intel-sde-install@master
@@ -148,20 +118,20 @@ jobs:
   test-simd:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: RustCrypto/actions/cargo-cache@master
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly
       - env:
           RUSTFLAGS: '-Dwarnings --cfg keccak_backend="simd128"'
-        run: cargo test --features parallel
+        run: cargo test --all-features
       - env:
           RUSTFLAGS: '-Dwarnings --cfg keccak_backend="simd256"'
-        run: cargo test --features parallel
+        run: cargo test --all-features
       - env:
           RUSTFLAGS: '-Dwarnings --cfg keccak_backend="simd512"'
-        run: cargo test --features parallel
+        run: cargo test --all-features
 
   test-miri:
     runs-on: ubuntu-latest
@@ -173,56 +143,43 @@ jobs:
           - x86_64-unknown-linux-gnu
           - s390x-unknown-linux-gnu
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly
           components: miri
       - run: cargo miri setup
-      - run: cargo miri test --target ${{ matrix.target }}
-      - run: cargo miri test --target ${{ matrix.target }} --features parallel
+      - run: cargo miri test --target ${{ matrix.target }} --all-features 
       - env:
           RUSTFLAGS: '-Dwarnings --cfg keccak_backend="simd128"'
-        run: cargo miri test --release --target ${{ matrix.target }} --features parallel
+        run: cargo miri test --release --target ${{ matrix.target }} --all-features 
       - env:
           RUSTFLAGS: '-Dwarnings --cfg keccak_backend="simd256"'
-        run: cargo miri test --release --target ${{ matrix.target }} --features parallel
+        run: cargo miri test --release --target ${{ matrix.target }} --all-features 
       - env:
           RUSTFLAGS: '-Dwarnings --cfg keccak_backend="simd512"'
-        run: cargo miri test --release --target ${{ matrix.target }} --features parallel
+        run: cargo miri test --release --target ${{ matrix.target }} --all-features 
       - env:
           RUSTFLAGS: '-Dwarnings --cfg keccak_backend="soft"'
-        run: cargo miri test --release --target ${{ matrix.target }} --features parallel
+        run: cargo miri test --release --target ${{ matrix.target }} --all-features 
 
-  aarch64-sha3:
-    needs: set-msrv
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        # Cross mounts only current package, i.e. by default it ignores workspace's Cargo.toml
-        working-directory: .
+  test-arm:
+    runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
-        rust:
-          - ${{needs.set-msrv.outputs.msrv}}
+        prepare:
           - stable
+          - msrv
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: RustCrypto/actions/cargo-cache@master
-      - uses: dtolnay/rust-toolchain@master
+      - uses: RustCrypto/actions/prepare-lock-toolchain@master
         with:
-          toolchain: ${{ matrix.rust }}
-          targets: aarch64-unknown-linux-gnu
-      - name: Install pre-compiled cross
-        run: |
-          # We need a recent version for RUSTFLAGS to work.
-          wget -O /tmp/binaries.tar.gz https://github.com/cross-rs/cross/releases/download/v0.2.4/cross-x86_64-unknown-linux-gnu.tar.gz
-          tar -C /tmp -xzf /tmp/binaries.tar.gz
-          mv /tmp/cross ~/.cargo/bin
-        shell: bash
+          prepare: ${{ matrix.prepare }}
+          package: ${{ github.workflow }}
+      - run: cargo test --all-features
+      - name: Check sha3 support by CPU
+        run: grep -m1 '^Features' /proc/cpuinfo | grep -qw sha3
       - env:
-          RUSTFLAGS: '-C target-feature=+sha3 --cfg keccak_backend="aarch64_sha3"'
-        run: |
-          cd keccak
-          # Cross doesn't enable `sha3` by default, but QEMU supports it.
-          cross test --target aarch64-unknown-linux-gnu --features parallel
+          RUSTFLAGS: '-Dwarnings -C target-feature=+sha3 --cfg keccak_backend="aarch64_sha3"'
+        run: cargo test --all-features
