@@ -111,8 +111,6 @@ pub(crate) fn keccak_p_inline<L: LaneSize, const ROUNDS: usize>(state: &mut [L; 
         .last_chunk::<ROUNDS>()
         .expect("Number of rounds is checked above");
 
-    // Not unrolling this loop results in a much smaller function, plus
-    // it positively influences performance due to the smaller load on I-cache
     for rc in round_consts {
         let mut array = [L::default(); 5];
 
