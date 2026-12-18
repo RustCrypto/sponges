@@ -8,6 +8,8 @@ use crate::types::{Fn1600, State1600};
 use hybrid_array::{Array, typenum::U4};
 
 mod times4;
+#[cfg(feature = "parallel")]
+mod times8;
 
 /// The portable code with the instructions of BMI1 and BMI2.
 ///
@@ -39,7 +41,34 @@ impl super::Backend for Avx2Backend {
     }
 }
 
-/// Backend implemented using AVX-512VL.
+/// Permute `states` eight at a time, then four at a time, then one at a time.
+///
+/// # Safety
+/// The CPU must support AVX2, AVX-512F and AVX-512VL.
+#[cfg(feature = "parallel")]
+#[target_feature(enable = "avx2,avx512f,avx512vl")]
+unsafe fn par_p1600_avx512_slice<const ROUNDS: usize>(states: &mut [State1600]) {
+    let (chunks8, rest) = if states.len() < 8 {
+        (Default::default(), states)
+    } else {
+        states.as_chunks_mut::<8>()
+    };
+    for chunk in chunks8 {
+        // SAFETY: the caller guarantees the required target features
+        unsafe { times8::p1600_avx512::<ROUNDS>(chunk) };
+    }
+    let (chunks4, tail) = rest.as_chunks_mut::<4>();
+    for chunk in chunks4 {
+        // SAFETY: the caller guarantees the required target features
+        unsafe { times4::p1600_avx512::<ROUNDS>(chunk) };
+    }
+    for state in tail {
+        // SAFETY: the caller guarantees the required target features
+        unsafe { times4::p1600_avx512_single::<ROUNDS>(state) };
+    }
+}
+
+/// Backend implemented using AVX-512VL, and AVX-512F for eight states at a time.
 pub(crate) struct Avx512Backend;
 
 impl super::Backend for Avx512Backend {
@@ -57,6 +86,13 @@ impl super::Backend for Avx512Backend {
     fn get_par_p1600<const ROUNDS: usize>() -> ParFn1600<Self> {
         // SAFETY: the backend is used only after required target feature checks
         |Array(state)| unsafe { times4::p1600_avx512::<ROUNDS>(state) }
+    }
+
+    #[cfg(feature = "parallel")]
+    #[inline]
+    fn get_par_p1600_slice<const ROUNDS: usize>() -> fn(&mut [State1600]) {
+        // SAFETY: the backend is used only after required target feature checks
+        |states| unsafe { par_p1600_avx512_slice::<ROUNDS>(states) }
     }
 }
 

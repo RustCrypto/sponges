@@ -233,6 +233,7 @@ fn times4<const ROUNDS: usize>(state: &mut [State1600; 4]) {
 ///
 /// # Safety
 /// The CPU must support AVX2, AVX-512F and AVX-512VL.
+#[inline]
 #[target_feature(enable = "avx2,avx512f,avx512vl")]
 pub(super) unsafe fn p1600_avx512_single<const ROUNDS: usize>(state: &mut State1600) {
     #[allow(clippy::cast_possible_wrap, reason = "bit pattern")]
@@ -260,6 +261,7 @@ pub(super) unsafe fn p1600_avx2<const ROUNDS: usize>(state: &mut [State1600; 4])
 /// # Safety
 /// The CPU must support AVX2, AVX-512F and AVX-512VL.
 #[cfg(feature = "parallel")]
+#[inline]
 #[target_feature(enable = "avx2,avx512f,avx512vl")]
 pub(super) unsafe fn p1600_avx512<const ROUNDS: usize>(state: &mut [State1600; 4]) {
     times4::<ROUNDS>(state);
